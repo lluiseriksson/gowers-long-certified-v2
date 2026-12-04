@@ -1,0 +1,41 @@
+name: Gowers-Long Certified v2 CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install pytest
+        run: pip install pytest
+
+      - name: Install Lean 4.36.0 via elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain leanprover/lean4:v4.36.0
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Compile standalone Lean 4.36.0 kernel (28 theorems, -DwarningAsError=true)
+        run: |
+          lean -DwarningAsError=true -o lean/GowersLongV2.olean lean/GowersLongV2.lean
+          LEAN_PATH=lean lean lean/AuditAxioms.lean
+
+      - name: Execute Lean-proved GowersLongV2.verifyLrat on F(5) Case A & B
+        run: |
+          LEAN_PATH=lean lean --run lean/CheckLrat.lean F5_CaseA data/f5_m11_caseA.cnf data/f5_m11_caseA.lrat
+          LEAN_PATH=lean lean --run lean/CheckLrat.lean F5_CaseB data/f5_m11_caseB.cnf data/f5_m11_caseB.lrat
+
+      - name: Run AST-audited zero-float verifier & 24 red-team attacks
+        run: |
+          python scripts/verify_gowers_long_v2.py
+          pytest -q tests/test_gowers_long_v2.py
